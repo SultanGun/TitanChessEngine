@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/titan-core",
+    "crates/titan-search",
+    "crates/titan-eval",
+    "crates/titan-protocol",
+    "crates/titan-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["TITAN Contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# `all` (correctness/style basics) is gated in CI. `pedantic` is deliberately
+# not enabled yet: cast-heavy bitboard code would be all noise at M0/M1.
+all = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

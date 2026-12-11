@@ -1,0 +1,18 @@
+[package]
+name = "titan-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "TITAN WebAssembly bindings (M0/M1: plain cdylib surface; wasm-bindgen in M2)"
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+titan-core = { path = "../titan-core" }
+titan-eval = { path = "../titan-eval" }
+titan-search = { path = "../titan-search" }

@@ -1,0 +1,10 @@
+{
+  "name": "titan-chess-engine",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "typecheck": "pnpm --filter ./packages/* --filter ./apps/web run typecheck",
+    "test:web": "pnpm --filter @titan/web run test"
+  }
+}
