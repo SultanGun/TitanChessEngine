@@ -1,6 +1,10 @@
-//! TITAN search. M0/M1: module layout + a depth-1 greedy placeholder only.
-//! Alpha-beta, quiescence, transposition table and iterative deepening are
-//! M2 work (see `docs/roadmap.md`); do not mistake `greedy_best_move` for search.
+//! TITAN search (M2): negamax alpha-beta with iterative deepening,
+//! quiescence search, principal-variation tracking, move ordering and
+//! node/time/depth limits. See `docs/m2-search-design.md`.
+//!
+//! No transposition table yet (deliberately deferred; see
+//! `transposition.rs`). Scores are centipawns from the side-to-move's
+//! perspective; mate is encoded around `alphabeta::SCORE_MATE`.
 
 pub mod alphabeta;
 pub mod ordering;
@@ -9,4 +13,8 @@ pub mod search;
 pub mod time_manager;
 pub mod transposition;
 
-pub use search::greedy_best_move;
+pub use alphabeta::{MAX_PLY, SCORE_INF, SCORE_MATE};
+pub use search::{
+    greedy_best_move, search, search_depth, SearchLimits, SearchResult, SearchStats,
+    TerminationReason,
+};

@@ -18,4 +18,8 @@ impl TimeManager {
     pub fn expired(&self) -> bool {
         Instant::now() >= self.deadline
     }
+
+    pub fn remaining(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
 }
