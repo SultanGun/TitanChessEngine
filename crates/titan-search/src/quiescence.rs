@@ -35,6 +35,7 @@ pub(crate) fn qsearch(
     }
 
     if in_check {
+        s.qnodes_in_check += 1;
         // No stand-pat: every evasion must be searched.
         let mut moves = legal;
         maybe_order(s, pos, &mut moves);

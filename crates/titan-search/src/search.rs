@@ -84,6 +84,10 @@ impl Default for SearchLimits {
 pub struct SearchStats {
     pub nodes: u64,
     pub qnodes: u64,
+    /// Subset of `qnodes` visited with the side to move in check (full
+    /// evasion search, no stand-pat). Diagnostic for quiescence blow-ups:
+    /// unordered in-check trees are the classic qsearch explosion shape.
+    pub qnodes_in_check: u64,
     pub beta_cutoffs: u64,
     pub elapsed: Duration,
 }
@@ -235,6 +239,7 @@ pub fn search(pos: &Position, limits: &SearchLimits) -> SearchResult {
         stats: SearchStats {
             nodes: searcher.nodes,
             qnodes: searcher.qnodes,
+            qnodes_in_check: searcher.qnodes_in_check,
             beta_cutoffs: searcher.beta_cutoffs,
             elapsed: start.elapsed(),
         },
