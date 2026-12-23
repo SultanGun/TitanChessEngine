@@ -1,0 +1,20 @@
+[package]
+name = "titan-engine-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "TITAN standalone UCI engine executable (stdin/stdout runtime)"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "titan"
+path = "src/main.rs"
+
+[dependencies]
+titan-core = { path = "../../crates/titan-core" }
+titan-engine = { path = "../../crates/titan-engine" }
+titan-protocol = { path = "../../crates/titan-protocol" }
+titan-search = { path = "../../crates/titan-search" }

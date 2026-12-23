@@ -11,6 +11,8 @@
 //!   best move falls back to the first legal move in movegen order
 //!   (MVV-LVA order when ordering is enabled). The move is always legal.
 
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use titan_core::{generate_legal, Color, Move, Position};
@@ -31,6 +33,10 @@ pub enum TerminationReason {
     TimeLimit,
     /// The root position has no legal moves (checkmate or stalemate).
     NoLegalMoves,
+    /// Externally requested stop (UCI `stop`/`quit`, M3): the cooperative
+    /// `stop_flag` passed to [`search_with_hook`] was set. Checked on the
+    /// same 2048-node poll as the time limit.
+    Stopped,
 }
 
 /// Hard limits for one [`search`] call.
@@ -160,9 +166,46 @@ impl SearchResult {
     }
 }
 
+/// Snapshot delivered to the iteration callback after each **completed**
+/// iterative-deepening iteration. Only completed iterations are reported —
+/// a stopped iteration never produces a snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IterationInfo {
+    pub depth: u32,
+    /// Score from the root side-to-move's perspective (UCI converts mate
+    /// encoding at the protocol layer).
+    pub score: i32,
+    pub principal_variation: Vec<Move>,
+    pub nodes: u64,
+    pub qnodes: u64,
+    pub elapsed: Duration,
+}
+
 /// Search `pos` under `limits`. Never panics on terminal roots; always
 /// returns a legal best move when one exists.
 pub fn search(pos: &Position, limits: &SearchLimits) -> SearchResult {
+    search_with_hook::<fn(&IterationInfo)>(pos, limits, None, None)
+}
+
+/// [`search`] with cooperative external cancellation and a per-iteration
+/// callback (M3/UCI; both optional, fully backward-compatible).
+///
+/// - `stop_flag`: when set, search stops at the next 2048-node poll with
+///   [`TerminationReason::Stopped`], preserving the last completed
+///   iteration exactly like a limit stop.
+/// - `on_iteration`: invoked (on the searching thread) after each
+///   completed iteration with an [`IterationInfo`] snapshot. Must be
+///   cheap; UCI uses it to emit `info` lines. Never invoked for a
+///   stopped/incomplete iteration.
+pub fn search_with_hook<F>(
+    pos: &Position,
+    limits: &SearchLimits,
+    stop_flag: Option<Arc<AtomicBool>>,
+    mut on_iteration: Option<F>,
+) -> SearchResult
+where
+    F: FnMut(&IterationInfo),
+{
     let start = Instant::now();
     let root_moves = generate_legal(pos);
     if root_moves.is_empty() {
@@ -192,6 +235,7 @@ pub fn search(pos: &Position, limits: &SearchLimits) -> SearchResult {
         deadline,
         limits.use_quiescence,
         limits.ordering,
+        stop_flag,
     );
 
     let max_depth = limits.max_depth.min((MAX_PLY - 2) as u32);
@@ -209,7 +253,17 @@ pub fn search(pos: &Position, limits: &SearchLimits) -> SearchResult {
         }
         completed_depth = depth;
         best_score = score;
-        best_pv = pv;
+        best_pv = pv.clone();
+        if let Some(cb) = on_iteration.as_mut() {
+            cb(&IterationInfo {
+                depth,
+                score,
+                principal_variation: pv,
+                nodes: searcher.nodes,
+                qnodes: searcher.qnodes,
+                elapsed: start.elapsed(),
+            });
+        }
     }
     if completed_depth == 0 && max_depth == 0 {
         termination = TerminationReason::DepthLimit;

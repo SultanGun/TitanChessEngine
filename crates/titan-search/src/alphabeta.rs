@@ -9,6 +9,8 @@
 //! per node). It is only snapshotted by the iterative-deepening driver after
 //! a *completed* iteration, so a stopped search can never leak a partial PV.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use titan_core::{generate_legal, Move, Position};
@@ -38,6 +40,9 @@ pub(crate) struct Searcher {
     pub(crate) qnodes: u64,
     pub(crate) qnodes_in_check: u64,
     pub(crate) beta_cutoffs: u64,
+    /// External cooperative-cancellation flag (UCI `stop`/`quit`): checked
+    /// alongside the time-limit poll. `None` = no external stop.
+    pub(crate) stop_flag: Option<Arc<AtomicBool>>,
     pv: Vec<Vec<Move>>,
     pv_len: Vec<usize>,
 }
@@ -50,6 +55,7 @@ impl Searcher {
         deadline: Option<Instant>,
         use_quiescence: bool,
         ordering: bool,
+        stop_flag: Option<Arc<AtomicBool>>,
     ) -> Searcher {
         Searcher {
             max_nodes,
@@ -62,6 +68,7 @@ impl Searcher {
             qnodes: 0,
             qnodes_in_check: 0,
             beta_cutoffs: 0,
+            stop_flag,
             pv: vec![Vec::new(); MAX_PLY],
             pv_len: vec![0; MAX_PLY],
         }
@@ -84,7 +91,14 @@ impl Searcher {
             self.stopped = true;
             self.stop_reason = Some(TerminationReason::NodeLimit);
         } else if total.is_multiple_of(TIME_CHECK_INTERVAL) {
-            if let Some(deadline) = self.deadline {
+            if self
+                .stop_flag
+                .as_ref()
+                .is_some_and(|f| f.load(Ordering::Relaxed))
+            {
+                self.stopped = true;
+                self.stop_reason = Some(TerminationReason::Stopped);
+            } else if let Some(deadline) = self.deadline {
                 if Instant::now() >= deadline {
                     self.stopped = true;
                     self.stop_reason = Some(TerminationReason::TimeLimit);

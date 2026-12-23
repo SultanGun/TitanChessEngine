@@ -5,7 +5,9 @@ members = [
     "crates/titan-search",
     "crates/titan-eval",
     "crates/titan-protocol",
+    "crates/titan-engine",
     "crates/titan-wasm",
+    "apps/engine-cli",
 ]
 
 [workspace.package]

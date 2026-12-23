@@ -3,5 +3,6 @@
 
 pub mod commands;
 pub mod responses;
+pub mod uci;
 
 pub use commands::{parse_line, Command, ProtocolError};

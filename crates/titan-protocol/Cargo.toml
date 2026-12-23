@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 titan-core = { path = "../titan-core" }
+titan-search = { path = "../titan-search" }

@@ -7,6 +7,26 @@ name = "titan-core"
 version = "0.1.0"
 
 [[package]]
+name = "titan-engine"
+version = "0.1.0"
+dependencies = [
+ "titan-core",
+ "titan-eval",
+ "titan-protocol",
+ "titan-search",
+]
+
+[[package]]
+name = "titan-engine-cli"
+version = "0.1.0"
+dependencies = [
+ "titan-core",
+ "titan-engine",
+ "titan-protocol",
+ "titan-search",
+]
+
+[[package]]
 name = "titan-eval"
 version = "0.1.0"
 dependencies = [
@@ -18,6 +38,7 @@ name = "titan-protocol"
 version = "0.1.0"
 dependencies = [
  "titan-core",
+ "titan-search",
 ]
 
 [[package]]

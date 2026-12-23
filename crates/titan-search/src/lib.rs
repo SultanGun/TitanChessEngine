@@ -15,6 +15,6 @@ pub mod transposition;
 
 pub use alphabeta::{MAX_PLY, SCORE_INF, SCORE_MATE};
 pub use search::{
-    greedy_best_move, search, search_depth, SearchLimits, SearchResult, SearchStats,
-    TerminationReason,
+    greedy_best_move, search, search_depth, search_with_hook, IterationInfo, SearchLimits,
+    SearchResult, SearchStats, TerminationReason,
 };
