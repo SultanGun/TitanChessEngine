@@ -1,37 +1,247 @@
-//! TITAN WebAssembly surface.
+//! TITAN WebAssembly surface (M4): wasm-bindgen API for the browser
+//! worker, plus the plain Rust fns from M0/M1 (kept, native-tested).
 //!
-//! M0/M1 scope: a plain Rust API over `titan-core`/`titan-eval`/`titan-search`
-//! that compiles to `wasm32-unknown-unknown` as a `cdylib`. No `wasm-bindgen`
-//! dependency yet — the JS bindings, worker glue and `wasm-pack` flow are M2
-//! work (see `docs/roadmap.md`). The functions below are the exact surface the
-//! bindings will wrap.
+//! Browser contract (see `docs/m4-wasm-api.md`):
+//! - `init()` — must be called once after module instantiation.
+//! - `validate_fen(fen)` → JSON `{ok:true,...}` / `{ok:false,error}`.
+//! - `analyze(fen, max_depth, max_nodes)` → JSON result string
+//!   (bestmove/score/pv/depth/nodes/nps) or a structured error JSON.
+//! - `analyze_step(...)` — chunked per-depth execution used by the
+//!   worker so cancellation is checked between depths.
+//!
+//! Scores are **material-only centipawns from the side-to-move's
+//! perspective**, plus `mate_in_moves` when forced mate. No panics cross
+//! the boundary: malformed input returns `{"ok":false,...}` JSON.
 
+use serde::{Deserialize, Serialize};
 use titan_core::{generate_legal, parse_fen, perft, FenError, Position};
+use titan_search::{search, SearchLimits, SearchResult, SCORE_MATE};
+use wasm_bindgen::prelude::*;
 
-/// Parse `fen` and count perft leaves at `depth`.
+#[wasm_bindgen]
+pub fn init() {
+    #[cfg(target_arch = "wasm32")]
+    console_error_panic_hook::set_once();
+}
+
+// ---------------------------------------------------------------------------
+// Native (non-bindgen) surface kept from M0/M1 — used by native tests and
+// as the implementation core of the bindings below.
+// ---------------------------------------------------------------------------
+
 pub fn perft_for_fen(fen: &str, depth: u32) -> Result<u64, FenError> {
     let pos = parse_fen(fen)?;
     Ok(perft(&pos, depth))
 }
 
-/// Parse `fen` and return its legal moves in UCI notation.
 pub fn legal_moves_uci(fen: &str) -> Result<Vec<String>, FenError> {
     let pos = parse_fen(fen)?;
     Ok(generate_legal(&pos).iter().map(|m| m.to_uci()).collect())
 }
 
-/// Parse `fen` and return the static evaluation (centipawns, White perspective).
 pub fn evaluate_fen(fen: &str) -> Result<i32, FenError> {
     let pos: Position = parse_fen(fen)?;
     Ok(titan_eval::evaluate_white(&pos))
 }
 
-/// Parse `fen`, then apply the depth-1 greedy placeholder move (plumbing
-/// exercise only — not engine search) and return the resulting FEN.
 pub fn greedy_move_fen(fen: &str) -> Result<String, FenError> {
     let pos = parse_fen(fen)?;
     match titan_search::greedy_best_move(&pos) {
         Some(mv) => Ok(pos.make_move(&mv).to_fen()),
         None => Ok(pos.to_fen()),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Structured (de)serializable payloads.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AnalyzeRequest {
+    pub fen: String,
+    pub max_depth: u32,
+    /// 0 = uncapped.
+    pub max_nodes: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AnalyzeOutcome {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<String>,
+    /// Canonical FEN of the validated input position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fen: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best_move: Option<String>,
+    /// Centipawns, side-to-move perspective (material-only eval).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score_cp: Option<i32>,
+    /// Forced mate in N moves (UCI convention, signed), if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mate_in_moves: Option<i32>,
+    pub completed_depth: u32,
+    pub principal_variation: Vec<String>,
+    pub nodes: u64,
+    pub qnodes: u64,
+    pub elapsed_ms: u64,
+    pub nps: u64,
+}
+
+impl AnalyzeOutcome {
+    fn error(message: String, kind: &str) -> AnalyzeOutcome {
+        AnalyzeOutcome {
+            ok: false,
+            error: Some(message),
+            error_kind: Some(kind.to_string()),
+            fen: None,
+            best_move: None,
+            score_cp: None,
+            mate_in_moves: None,
+            completed_depth: 0,
+            principal_variation: Vec::new(),
+            nodes: 0,
+            qnodes: 0,
+            elapsed_ms: 0,
+            nps: 0,
+        }
+    }
+
+    fn from_result(fen: String, r: &SearchResult) -> AnalyzeOutcome {
+        let ms = r.stats.elapsed.as_millis() as u64;
+        let nps = if ms == 0 {
+            0
+        } else {
+            r.stats.total_nodes() * 1000 / ms.max(1)
+        };
+        let (score_cp, mate) = split_score(r.score);
+        AnalyzeOutcome {
+            ok: true,
+            error: None,
+            error_kind: None,
+            fen: Some(fen),
+            best_move: r.best_move.map(|m| m.to_uci()),
+            score_cp: Some(score_cp),
+            mate_in_moves: mate,
+            completed_depth: r.completed_depth,
+            principal_variation: r.principal_variation.iter().map(|m| m.to_uci()).collect(),
+            nodes: r.stats.nodes,
+            qnodes: r.stats.qnodes,
+            elapsed_ms: ms,
+            nps,
+        }
+    }
+}
+
+/// Internal mate encoding → (centipawn score, optional UCI mate moves).
+fn split_score(score: i32) -> (i32, Option<i32>) {
+    let mag = score.unsigned_abs() as i32;
+    if mag > SCORE_MATE - titan_search::MAX_PLY as i32 {
+        let plies = SCORE_MATE - mag;
+        let moves = ((plies + 1) / 2).max(1);
+        (score, Some(if score < 0 { -moves } else { moves }))
+    } else {
+        (score, None)
+    }
+}
+
+fn analyze_inner(req: &AnalyzeRequest) -> AnalyzeOutcome {
+    if req.max_depth == 0 {
+        return AnalyzeOutcome::error("max_depth must be >= 1".to_string(), "invalid_config");
+    }
+    let pos = match parse_fen(&req.fen) {
+        Ok(p) => p,
+        Err(e) => return AnalyzeOutcome::error(format!("{e}"), "invalid_fen"),
+    };
+    let limits = SearchLimits {
+        max_depth: req.max_depth,
+        max_nodes: if req.max_nodes == 0 {
+            u64::MAX
+        } else {
+            req.max_nodes
+        },
+        ..SearchLimits::new()
+    };
+    let result = search(&pos, &limits);
+    AnalyzeOutcome::from_result(pos.to_fen(), &result)
+}
+
+/// Chunked step: run exactly `depth` (one iterative-deepening target).
+/// The worker calls this once per depth so it can check CANCEL between
+/// depths. Returns the same outcome shape; `completed_depth` tells the
+/// worker how far it actually got (limits may cut it short).
+fn analyze_step_inner(fen: &str, depth: u32, max_nodes: u64) -> AnalyzeOutcome {
+    analyze_inner(&AnalyzeRequest {
+        fen: fen.to_string(),
+        max_depth: depth,
+        max_nodes,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// JS-facing bindings. All return JSON strings; errors are JSON payloads,
+// never thrown panics (except truly impossible internal failures).
+// ---------------------------------------------------------------------------
+
+#[wasm_bindgen]
+pub fn validate_fen(fen: &str) -> String {
+    match parse_fen(fen) {
+        Ok(pos) => {
+            let legal = generate_legal(&pos).len();
+            let outcome = AnalyzeOutcome {
+                ok: true,
+                error: None,
+                error_kind: None,
+                fen: Some(pos.to_fen()),
+                best_move: None,
+                score_cp: None,
+                mate_in_moves: None,
+                completed_depth: 0,
+                principal_variation: Vec::new(),
+                nodes: legal as u64,
+                qnodes: 0,
+                elapsed_ms: 0,
+                nps: 0,
+            };
+            serde_json::to_string(&outcome).unwrap_or_else(|_| err_json("serialize"))
+        }
+        Err(e) => serde_json::to_string(&AnalyzeOutcome::error(format!("{e}"), "invalid_fen"))
+            .unwrap_or_else(|_| err_json("serialize")),
+    }
+}
+
+#[wasm_bindgen]
+pub fn analyze(fen: &str, max_depth: u32, max_nodes: u64) -> String {
+    let req = AnalyzeRequest {
+        fen: fen.to_string(),
+        max_depth,
+        max_nodes,
+    };
+    match serde_json::to_string(&analyze_inner(&req)) {
+        Ok(s) => s,
+        Err(_) => err_json("serialize"),
+    }
+}
+
+#[wasm_bindgen]
+pub fn analyze_step(fen: &str, depth: u32, max_nodes: u64) -> String {
+    match serde_json::to_string(&analyze_step_inner(fen, depth, max_nodes)) {
+        Ok(s) => s,
+        Err(_) => err_json("serialize"),
+    }
+}
+
+fn err_json(kind: &str) -> String {
+    serde_json::to_string(&AnalyzeOutcome::error(
+        "internal serialization failure".to_string(),
+        kind,
+    ))
+    .unwrap_or_else(|_| "{\"ok\":false,\"error_kind\":\"serialize\"}".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+mod console_error_panic_hook {
+    pub fn set_once() {}
 }

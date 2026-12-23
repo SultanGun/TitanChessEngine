@@ -1,6 +1,10 @@
 //! Time management. Stub for M0/M1 — planned for M2.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 /// A simple soft deadline holder, used by future iterative deepening.
 #[derive(Clone, Copy, Debug)]

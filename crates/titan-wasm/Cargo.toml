@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "TITAN WebAssembly bindings (M0/M1: plain cdylib surface; wasm-bindgen in M2)"
+description = "TITAN WebAssembly bindings (wasm-bindgen) over titan-core/titan-search"
 
 [lints]
 workspace = true
@@ -16,3 +16,6 @@ crate-type = ["cdylib", "rlib"]
 titan-core = { path = "../titan-core" }
 titan-eval = { path = "../titan-eval" }
 titan-search = { path = "../titan-search" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2.130"

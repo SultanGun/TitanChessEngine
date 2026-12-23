@@ -1,0 +1,70 @@
+/**
+ * Typed worker message contract (shared by worker + client; no DOM APIs).
+ *
+ * Cancellation model (honest): WASM search in a worker is synchronous, so
+ * `CANCEL` cannot interrupt a running depth slice. The worker therefore
+ * executes analysis as bounded per-depth steps (`analyze_step` in WASM)
+ * and checks for CANCEL between depths. Worst-case cancel latency =
+ * duration of one depth slice. Superseded results are dropped by
+ * monotonically increasing `requestId` on both sides.
+ */
+
+export interface AnalyzeParams {
+  readonly fen: string;
+  /** 0 = uncapped nodes. */
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+}
+
+export type WorkerRequest =
+  | { readonly type: "INIT" }
+  | { readonly type: "VALIDATE_FEN"; readonly fen: string }
+  | { readonly type: "ANALYZE"; readonly requestId: number; readonly params: AnalyzeParams }
+  | { readonly type: "CANCEL"; readonly requestId: number };
+
+export interface AnalysisProgress {
+  readonly requestId: number;
+  readonly depth: number;
+  readonly scoreCp: number;
+  readonly mateInMoves: number | null;
+  readonly bestMove: string | null;
+  readonly principalVariation: readonly string[];
+  readonly nodes: number;
+  readonly qnodes: number;
+  readonly elapsedMs: number;
+  readonly nps: number;
+}
+
+export interface AnalysisResult extends AnalysisProgress {
+  readonly completedDepth: number;
+  readonly cancelled: boolean;
+}
+
+export type WorkerResponse =
+  | { readonly type: "READY" }
+  | { readonly type: "FEN_OK"; readonly fen: string; readonly legalMoves: number }
+  | { readonly type: "PROGRESS"; readonly progress: AnalysisProgress }
+  | { readonly type: "RESULT"; readonly result: AnalysisResult }
+  | { readonly type: "ERROR"; readonly requestId: number | null; readonly message: string; readonly kind: string };
+
+export function isWorkerRequest(value: unknown): value is WorkerRequest {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  switch (v["type"]) {
+    case "INIT":
+      return true;
+    case "VALIDATE_FEN":
+      return typeof v["fen"] === "string";
+    case "ANALYZE":
+      return (
+        typeof v["requestId"] === "number" &&
+        typeof v["params"] === "object" &&
+        v["params"] !== null &&
+        typeof (v["params"] as Record<string, unknown>)["fen"] === "string"
+      );
+    case "CANCEL":
+      return typeof v["requestId"] === "number";
+    default:
+      return false;
+  }
+}

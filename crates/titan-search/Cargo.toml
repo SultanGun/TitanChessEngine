@@ -12,3 +12,6 @@ workspace = true
 [dependencies]
 titan-core = { path = "../titan-core" }
 titan-eval = { path = "../titan-eval" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"

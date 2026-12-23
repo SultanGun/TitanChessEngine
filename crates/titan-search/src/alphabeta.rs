@@ -11,7 +11,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+/// Clock: native `std::time::Instant`; on wasm32 an Instant replacement
+/// based on `performance.now()` (std Instant panics there — M4 finding).
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use titan_core::{generate_legal, Move, Position};
 
