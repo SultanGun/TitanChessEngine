@@ -6,7 +6,7 @@
  * available) so CANCEL messages are processed; stale requestIds are
  * dropped. Cancel latency ≤ one depth slice (documented in protocol.ts).
  */
-import init, { analyze_step, apply_moves, validate_fen } from "./wasm/titan_wasm.js";
+import init, { analyze_step, apply_moves, replay_pgn, validate_fen } from "./wasm/titan_wasm.js";
 import {
   isWorkerRequest,
   type WorkerRequest,
@@ -219,6 +219,38 @@ ctx.addEventListener("message", (event: MessageEvent<unknown>) => {
       } else {
         post({ type: "ERROR", requestId: null, message: outcome.error ?? "apply failed", kind: outcome.error_kind ?? "illegal_move" });
       }
+      break;
+    }
+    case "REPLAY_PGN": {
+      if (!ready) {
+        post({ type: "ERROR", requestId: null, message: "engine not initialized", kind: "init" });
+        return;
+      }
+      try {
+        const raw = replay_pgn(req.text) as unknown as string;
+        const outcome = JSON.parse(raw) as Record<string, unknown>;
+        if (outcome["ok"] === true) {
+          post({
+            type: "REPLAYED",
+            replay: {
+              headers: (outcome["headers"] ?? {}) as Record<string, string>,
+              result: String(outcome["result"] ?? "*"),
+              startFen: String(outcome["startFen"] ?? ""),
+              fens: (outcome["fens"] ?? []) as string[],
+              steps: (outcome["steps"] ?? []) as import("./protocol").ReplayStepView[],
+              isCheckmate: outcome["isCheckmate"] === true,
+              isStalemate: outcome["isStalemate"] === true,
+              raw: String(outcome["raw"] ?? req.text),
+              variations: (outcome["variations"] ?? []) as string[],
+            },
+          });
+        } else {
+          post({ type: "ERROR", requestId: null, message: String(outcome["error"] ?? "PGN replay failed"), kind: String(outcome["errorKind"] ?? "invalid_pgn") });
+        }
+        } catch (err) {
+        post({ type: "ERROR", requestId: null, message: err instanceof Error ? err.message : "PGN replay failed", kind: "runtime" });
+      }
+      break;
       break;
     }
     case "ANALYZE": {

@@ -20,6 +20,7 @@ export type WorkerRequest =
   | { readonly type: "INIT" }
   | { readonly type: "VALIDATE_FEN"; readonly fen: string }
   | { readonly type: "APPLY_MOVES"; readonly fen: string; readonly moves: readonly string[] }
+  | { readonly type: "REPLAY_PGN"; readonly text: string }
   | { readonly type: "ANALYZE"; readonly requestId: number; readonly params: AnalyzeParams }
   | { readonly type: "CANCEL"; readonly requestId: number };
 
@@ -53,8 +54,29 @@ export interface PositionView {
   readonly board: readonly string[];
 }
 
+export interface ReplayStepView {
+  readonly san: string;
+  readonly uci: string;
+  readonly fenAfter: string;
+  readonly comment: string | null;
+  readonly nags: readonly number[];
+}
+
+export interface ReplayView {
+  readonly headers: Record<string, string>;
+  readonly result: string;
+  readonly startFen: string;
+  readonly fens: readonly string[];
+  readonly steps: readonly ReplayStepView[];
+  readonly isCheckmate: boolean;
+  readonly isStalemate: boolean;
+  readonly raw: string;
+  readonly variations: readonly string[];
+}
+
 export type WorkerResponse =
   | { readonly type: "READY" }
+  | { readonly type: "REPLAYED"; readonly replay: ReplayView }
   | { readonly type: "FEN_OK"; readonly fen: string; readonly legalMoves: number }
   | { readonly type: "POSITION"; readonly position: PositionView }
   | { readonly type: "PROGRESS"; readonly progress: AnalysisProgress }
@@ -75,6 +97,8 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
         Array.isArray(v["moves"]) &&
         (v["moves"] as unknown[]).every((m) => typeof m === "string")
       );
+    case "REPLAY_PGN":
+      return typeof v["text"] === "string";
     case "ANALYZE":
       return (
         typeof v["requestId"] === "number" &&

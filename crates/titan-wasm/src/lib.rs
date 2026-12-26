@@ -14,6 +14,7 @@
 //! the boundary: malformed input returns `{"ok":false,...}` JSON.
 
 use serde::{Deserialize, Serialize};
+use titan_core::pgn::{parse_pgn, replay_game};
 use titan_core::{generate_legal, parse_fen, perft, FenError, Position};
 use titan_search::{search, SearchLimits, SearchResult, SCORE_MATE};
 use wasm_bindgen::prelude::*;
@@ -304,6 +305,77 @@ fn analyze_step_inner(fen: &str, depth: u32, max_nodes: u64) -> AnalyzeOutcome {
 // JS-facing bindings. All return JSON strings; errors are JSON payloads,
 // never thrown panics (except truly impossible internal failures).
 // ---------------------------------------------------------------------------
+
+/// Parse PGN text into headers + mainline SAN (no replay).
+#[wasm_bindgen]
+pub fn parse_pgn_text(text: &str) -> String {
+    match parse_pgn(text) {
+        Ok(games) => {
+            let payload: Vec<serde_json::Value> = games
+                .iter()
+                .map(|g| {
+                    serde_json::json!({
+                        "headers": g.headers_map(),
+                        "result": g.result,
+                        "startFen": g.start_fen,
+                        "sanMoves": g.san_moves,
+                        "comments": g.comments,
+                        "nags": g.nags,
+                        "variations": g.variations,
+                        "raw": g.raw,
+                    })
+                })
+                .collect();
+            serde_json::json!({ "ok": true, "games": payload }).to_string()
+        }
+        Err(e) => serde_json::json!({
+            "ok": false,
+            "error": e.to_string(),
+            "errorKind": "invalid_pgn",
+        })
+        .to_string(),
+    }
+}
+
+/// Replay the first game in `text` authoritatively; returns per-ply FEN/SAN/UCI.
+#[wasm_bindgen]
+pub fn replay_pgn(text: &str) -> String {
+    let games = match parse_pgn(text) {
+        Ok(g) => g,
+        Err(e) => {
+            return serde_json::json!({ "ok": false, "error": e.to_string(), "errorKind": "invalid_pgn" })
+                .to_string()
+        }
+    };
+    let Some(game) = games.first() else {
+        return serde_json::json!({ "ok": false, "error": "no game found", "errorKind": "invalid_pgn" })
+            .to_string();
+    };
+    match replay_game(game) {
+        Ok(out) => serde_json::json!({
+            "ok": true,
+            "headers": game.headers_map(),
+            "result": out.result,
+            "startFen": out.start_fen,
+            "fens": out.fens,
+            "steps": out.steps.iter().map(|s| serde_json::json!({
+                "san": s.san, "uci": s.uci, "fenAfter": s.fen_after,
+                "comment": s.comment, "nags": s.nags,
+            })).collect::<Vec<_>>(),
+            "isCheckmate": out.is_checkmate,
+            "isStalemate": out.is_stalemate,
+            "raw": game.raw,
+            "variations": game.variations,
+        })
+        .to_string(),
+        Err(e) => serde_json::json!({
+            "ok": false,
+            "error": e.to_string(),
+            "errorKind": "illegal_move",
+        })
+        .to_string(),
+    }
+}
 
 #[wasm_bindgen]
 pub fn validate_fen(fen: &str) -> String {

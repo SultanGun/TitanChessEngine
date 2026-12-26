@@ -2,21 +2,27 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app/App";
+import { ReviewApp } from "./app/ReviewApp";
 import { SandboxApp } from "./sandbox/SandboxApp";
 import "./styles/main.css";
 
 function Root(): React.JSX.Element {
-  const [sandbox, setSandbox] = useState<boolean>(
-    () => typeof location !== "undefined" && location.hash === "#sandbox",
-  );
+  const [mode, setMode] = useState<"manual" | "sandbox" | "review">(() => {
+    if (typeof location === "undefined") return "manual";
+    if (location.hash === "#sandbox") return "sandbox";
+    if (location.hash === "#review") return "review";
+    return "manual";
+  });
+  const sandbox = mode === "sandbox";
+  const review = mode === "review";
   return (
     <>
       <nav className="mode-nav" aria-label="Application mode">
         <button
           type="button"
           data-testid="mode-manual-btn"
-          aria-pressed={!sandbox}
-          onClick={() => { setSandbox(false); location.hash = ""; }}
+          aria-pressed={mode === "manual"}
+          onClick={() => { setMode("manual"); location.hash = ""; }}
         >
           Manual analysis (M5)
         </button>
@@ -24,12 +30,20 @@ function Root(): React.JSX.Element {
           type="button"
           data-testid="mode-sandbox-btn"
           aria-pressed={sandbox}
-          onClick={() => { setSandbox(true); location.hash = "sandbox"; }}
+          onClick={() => { setMode("sandbox"); location.hash = "sandbox"; }}
         >
           Position intelligence sandbox (M7)
         </button>
+        <button
+          type="button"
+          data-testid="mode-review-btn"
+          aria-pressed={review}
+          onClick={() => { setMode("review"); location.hash = "review"; }}
+        >
+          Game review (M8)
+        </button>
       </nav>
-      {sandbox ? <SandboxApp key="sandbox" /> : <App key="manual" />}
+      {review ? <ReviewApp key="review" /> : sandbox ? <SandboxApp key="sandbox" /> : <App key="manual" />}
     </>
   );
 }

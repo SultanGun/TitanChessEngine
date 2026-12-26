@@ -3,11 +3,12 @@ import type {
   AnalysisProgress,
   AnalysisResult,
   PositionView,
+  ReplayView,
   WorkerRequest,
   WorkerResponse,
 } from "./protocol";
 
-export type { AnalysisProgress, AnalysisResult, PositionView, WorkerRequest, WorkerResponse };
+export type { AnalysisProgress, AnalysisResult, PositionView, ReplayView, WorkerRequest, WorkerResponse };
 
 export type EngineStatus = "idle" | "loading" | "ready" | "analyzing" | "stopping" | "error";
 
@@ -159,6 +160,37 @@ export class WorkerEngineClient {
       };
       worker.addEventListener("message", handler);
       const req: WorkerRequest = { type: "APPLY_MOVES", fen, moves: [...moves] };
+      worker.postMessage(req);
+    });
+  }
+
+  /** Parse + authoritatively replay PGN text (first game) in the worker. */
+  async replayPgn(
+    text: string,
+  ): Promise<{ ok: true; replay: ReplayView } | { ok: false; error: string }> {
+    await this.init();
+    return new Promise((resolve) => {
+      const worker = this.worker;
+      if (!worker) {
+        resolve({ ok: false, error: "worker not started" });
+        return;
+      }
+      const handler = (event: MessageEvent<WorkerResponse>): void => {
+        const msg = event.data;
+        if (msg.type === "REPLAYED") {
+          worker.removeEventListener("message", handler);
+          resolve({ ok: true, replay: msg.replay });
+        } else if (msg.type === "ERROR" && msg.requestId === null) {
+          worker.removeEventListener("message", handler);
+          resolve({ ok: false, error: msg.message });
+        }
+      };
+      worker.addEventListener("message", handler);
+      setTimeout(() => {
+        worker.removeEventListener("message", handler);
+        resolve({ ok: false, error: "PGN replay timed out" });
+      }, 15000);
+      const req: WorkerRequest = { type: "REPLAY_PGN", text };
       worker.postMessage(req);
     });
   }
