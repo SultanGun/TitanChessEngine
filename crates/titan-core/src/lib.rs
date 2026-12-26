@@ -15,6 +15,7 @@ pub mod movegen;
 pub mod mv;
 pub mod pieces;
 pub mod position;
+pub mod san;
 pub mod zobrist;
 
 pub use fen::{parse_fen, to_fen, FenError, START_FEN};
@@ -22,3 +23,4 @@ pub use movegen::{generate_legal, generate_pseudo, perft};
 pub use mv::{CastleSide, Move};
 pub use pieces::{Color, Piece, PieceType};
 pub use position::Position;
+pub use san::move_to_san;

@@ -2,11 +2,12 @@ import type { Fen } from "@titan/chess-types";
 import type {
   AnalysisProgress,
   AnalysisResult,
+  PositionView,
   WorkerRequest,
   WorkerResponse,
 } from "./protocol";
 
-export type { AnalysisProgress, AnalysisResult, WorkerRequest, WorkerResponse };
+export type { AnalysisProgress, AnalysisResult, PositionView, WorkerRequest, WorkerResponse };
 
 export type EngineStatus = "idle" | "loading" | "ready" | "analyzing" | "stopping" | "error";
 
@@ -134,6 +135,34 @@ export class WorkerEngineClient {
     return this.initPromise;
   }
 
+  /** Authoritatively apply UCI moves to a FEN in the worker (legal filter + SAN). */
+  async applyMoves(
+    fen: string,
+    moves: readonly string[],
+  ): Promise<{ ok: true; position: PositionView } | { ok: false; error: string }> {
+    await this.init();
+    return new Promise((resolve) => {
+      const worker = this.worker;
+      if (!worker) {
+        resolve({ ok: false, error: "worker not started" });
+        return;
+      }
+      const handler = (event: MessageEvent<WorkerResponse>): void => {
+        const msg = event.data;
+        if (msg.type === "POSITION") {
+          worker.removeEventListener("message", handler);
+          resolve({ ok: true, position: msg.position });
+        } else if (msg.type === "ERROR" && msg.requestId === null) {
+          worker.removeEventListener("message", handler);
+          resolve({ ok: false, error: msg.message });
+        }
+      };
+      worker.addEventListener("message", handler);
+      const req: WorkerRequest = { type: "APPLY_MOVES", fen, moves: [...moves] };
+      worker.postMessage(req);
+    });
+  }
+
   async validateFen(
     fen: string,
   ): Promise<{ ok: true; fen: string; legalMoves: number } | { ok: false; error: string }> {
@@ -155,6 +184,10 @@ export class WorkerEngineClient {
         }
       };
       worker.addEventListener("message", handler);
+      setTimeout(() => {
+        worker.removeEventListener("message", handler);
+        resolve({ ok: false, error: "FEN validation timed out" });
+      }, 5000);
       const req: WorkerRequest = { type: "VALIDATE_FEN", fen };
       worker.postMessage(req);
     });

@@ -19,6 +19,7 @@ export interface AnalyzeParams {
 export type WorkerRequest =
   | { readonly type: "INIT" }
   | { readonly type: "VALIDATE_FEN"; readonly fen: string }
+  | { readonly type: "APPLY_MOVES"; readonly fen: string; readonly moves: readonly string[] }
   | { readonly type: "ANALYZE"; readonly requestId: number; readonly params: AnalyzeParams }
   | { readonly type: "CANCEL"; readonly requestId: number };
 
@@ -40,9 +41,22 @@ export interface AnalysisResult extends AnalysisProgress {
   readonly cancelled: boolean;
 }
 
+export interface PositionView {
+  readonly fen: string;
+  readonly sideToMove: "white" | "black";
+  readonly inCheck: boolean;
+  readonly isCheckmate: boolean;
+  readonly isStalemate: boolean;
+  readonly legalMoves: readonly string[];
+  readonly sanMoves: readonly string[];
+  /** 64 entries a1..h8: FEN piece char or "". */
+  readonly board: readonly string[];
+}
+
 export type WorkerResponse =
   | { readonly type: "READY" }
   | { readonly type: "FEN_OK"; readonly fen: string; readonly legalMoves: number }
+  | { readonly type: "POSITION"; readonly position: PositionView }
   | { readonly type: "PROGRESS"; readonly progress: AnalysisProgress }
   | { readonly type: "RESULT"; readonly result: AnalysisResult }
   | { readonly type: "ERROR"; readonly requestId: number | null; readonly message: string; readonly kind: string };
@@ -55,6 +69,12 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
       return true;
     case "VALIDATE_FEN":
       return typeof v["fen"] === "string";
+    case "APPLY_MOVES":
+      return (
+        typeof v["fen"] === "string" &&
+        Array.isArray(v["moves"]) &&
+        (v["moves"] as unknown[]).every((m) => typeof m === "string")
+      );
     case "ANALYZE":
       return (
         typeof v["requestId"] === "number" &&

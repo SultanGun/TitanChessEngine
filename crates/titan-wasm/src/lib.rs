@@ -168,6 +168,126 @@ fn analyze_inner(req: &AnalyzeRequest) -> AnalyzeOutcome {
     AnalyzeOutcome::from_result(pos.to_fen(), &result)
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct ApplyMovesRequest {
+    pub fen: String,
+    pub moves: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ApplyMovesOutcome {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fen: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side_to_move: Option<String>,
+    pub in_check: bool,
+    pub is_checkmate: bool,
+    pub is_stalemate: bool,
+    pub legal_moves: Vec<String>,
+    pub san_moves: Vec<String>,
+    pub board: Vec<String>,
+}
+
+impl ApplyMovesOutcome {
+    fn error(message: String, kind: &str) -> ApplyMovesOutcome {
+        ApplyMovesOutcome {
+            ok: false,
+            error: Some(message),
+            error_kind: Some(kind.to_string()),
+            fen: None,
+            side_to_move: None,
+            in_check: false,
+            is_checkmate: false,
+            is_stalemate: false,
+            legal_moves: Vec::new(),
+            san_moves: Vec::new(),
+            board: Vec::new(),
+        }
+    }
+}
+
+pub fn apply_moves_inner(req_json: &str) -> String {
+    let req: ApplyMovesRequest = match serde_json::from_str(req_json) {
+        Ok(r) => r,
+        Err(e) => {
+            return serde_json::to_string(&ApplyMovesOutcome::error(
+                format!("bad request: {e}"),
+                "invalid_config",
+            ))
+            .unwrap_or_else(|_| err_json("serialize"));
+        }
+    };
+    let mut pos = match parse_fen(&req.fen) {
+        Ok(p) => p,
+        Err(e) => {
+            return serde_json::to_string(&AnalyzeOutcomeError::fen(e))
+                .unwrap_or_else(|_| err_json("serialize"));
+        }
+    };
+    let mut sans: Vec<String> = Vec::new();
+    for token in &req.moves {
+        let Some(mv) = pos.find_move_uci(token) else {
+            return serde_json::to_string(&ApplyMovesOutcome::error(
+                format!("illegal move {token:?}"),
+                "illegal_move",
+            ))
+            .unwrap_or_else(|_| err_json("serialize"));
+        };
+        sans.push(pos.move_to_san(&mv));
+        pos = pos.make_move(&mv);
+    }
+    let legal = generate_legal(&pos);
+    let in_check = pos.in_check(pos.side_to_move());
+    let mut board: Vec<String> = Vec::with_capacity(64);
+    for sq in 0..64u8 {
+        board.push(match pos.piece_at(sq) {
+            Some(p) => {
+                let c = p.kind.fen_char();
+                if p.color == titan_core::Color::Black {
+                    c.to_ascii_lowercase().to_string()
+                } else {
+                    c.to_string()
+                }
+            }
+            None => String::new(),
+        });
+    }
+    let outcome = ApplyMovesOutcome {
+        ok: true,
+        error: None,
+        error_kind: None,
+        fen: Some(pos.to_fen()),
+        side_to_move: Some(match pos.side_to_move() {
+            titan_core::Color::White => "white".to_string(),
+            titan_core::Color::Black => "black".to_string(),
+        }),
+        in_check,
+        is_checkmate: in_check && legal.is_empty(),
+        is_stalemate: !in_check && legal.is_empty(),
+        legal_moves: legal.iter().map(|m| m.to_uci()).collect(),
+        san_moves: sans,
+        board,
+    };
+    serde_json::to_string(&outcome).unwrap_or_else(|_| err_json("serialize"))
+}
+
+struct AnalyzeOutcomeError;
+impl AnalyzeOutcomeError {
+    fn fen(e: FenError) -> ApplyMovesOutcome {
+        ApplyMovesOutcome::error(format!("{e}"), "invalid_fen")
+    }
+}
+
+#[wasm_bindgen]
+pub fn apply_moves(request_json: &str) -> String {
+    apply_moves_inner(request_json)
+}
+
 /// Chunked step: run exactly `depth` (one iterative-deepening target).
 /// The worker calls this once per depth so it can check CANCEL between
 /// depths. Returns the same outcome shape; `completed_depth` tells the

@@ -6,7 +6,7 @@
  * available) so CANCEL messages are processed; stale requestIds are
  * dropped. Cancel latency ≤ one depth slice (documented in protocol.ts).
  */
-import init, { analyze_step, validate_fen } from "./wasm/titan_wasm.js";
+import init, { analyze_step, apply_moves, validate_fen } from "./wasm/titan_wasm.js";
 import {
   isWorkerRequest,
   type WorkerRequest,
@@ -163,12 +163,61 @@ ctx.addEventListener("message", (event: MessageEvent<unknown>) => {
         post({ type: "ERROR", requestId: null, message: "engine not initialized", kind: "init" });
         return;
       }
-      const raw = validate_fen(req.fen) as unknown as string;
+      let raw: string;
+      try {
+        raw = validate_fen(req.fen) as unknown as string;
+      } catch (err) {
+        post({
+          type: "ERROR",
+          requestId: null,
+          message: err instanceof Error ? err.message : "WASM validation failed",
+          kind: "runtime",
+        });
+        return;
+      }
       const outcome = JSON.parse(raw) as WasmOutcome;
       if (outcome.ok) {
         post({ type: "FEN_OK", fen: outcome.fen ?? req.fen, legalMoves: outcome.nodes ?? 0 });
       } else {
         post({ type: "ERROR", requestId: null, message: outcome.error ?? "invalid FEN", kind: outcome.error_kind ?? "invalid_fen" });
+      }
+      break;
+    }
+    case "APPLY_MOVES": {
+      if (!ready) {
+        post({ type: "ERROR", requestId: null, message: "engine not initialized", kind: "init" });
+        return;
+      }
+      const raw = apply_moves(JSON.stringify({ fen: req.fen, moves: req.moves })) as unknown as string;
+      const outcome = JSON.parse(raw) as {
+        ok: boolean;
+        error?: string;
+        error_kind?: string;
+        fen?: string;
+        side_to_move?: string;
+        in_check?: boolean;
+        is_checkmate?: boolean;
+        is_stalemate?: boolean;
+        legal_moves?: string[];
+        san_moves?: string[];
+        board?: string[];
+      };
+      if (outcome.ok) {
+        post({
+          type: "POSITION",
+          position: {
+            fen: outcome.fen ?? req.fen,
+            sideToMove: outcome.side_to_move === "black" ? "black" : "white",
+            inCheck: outcome.in_check ?? false,
+            isCheckmate: outcome.is_checkmate ?? false,
+            isStalemate: outcome.is_stalemate ?? false,
+            legalMoves: outcome.legal_moves ?? [],
+            sanMoves: outcome.san_moves ?? [],
+            board: outcome.board ?? [],
+          },
+        });
+      } else {
+        post({ type: "ERROR", requestId: null, message: outcome.error ?? "apply failed", kind: outcome.error_kind ?? "illegal_move" });
       }
       break;
     }

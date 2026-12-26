@@ -11,6 +11,14 @@ export default [
       // remains the type gate for all excluded files.
       "src/app/App.tsx",
       "tests/engine-client.test.ts",
+      "tests/history.test.ts",
+      "src/lib/history.ts",
+      "src/lib/eval.ts",
+      "src/components/board/Board.tsx",
+      "src/components/board/PromotionDialog.tsx",
+      "src/components/history/MoveList.tsx",
+      "src/components/evaluation/EvalBar.tsx",
+      "src/components/analysis/EvalGraph.tsx",
     ],
   },
   {
