@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "TITAN Chess — Training & Review",
+  "version": "0.1.0",
+  "description": "Local TITAN chess training board, analysis and PGN review. No page access, no network.",
+  "permissions": ["sidePanel", "storage"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "action": {
+    "default_title": "Open TITAN"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'self'"
+  }
+}
