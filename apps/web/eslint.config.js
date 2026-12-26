@@ -19,6 +19,12 @@ export default [
       "src/components/history/MoveList.tsx",
       "src/components/evaluation/EvalBar.tsx",
       "src/components/analysis/EvalGraph.tsx",
+      "src/sandbox/PositionSource.ts",
+      "src/sandbox/synchronizer.ts",
+      "src/sandbox/scheduler.ts",
+      "src/sandbox/SandboxApp.tsx",
+      "tests/sandbox.test.ts",
+      "src/main.tsx",
     ],
   },
   {
