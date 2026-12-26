@@ -323,7 +323,10 @@ impl From<FenError> for EngineError {
 /// no depth/node/time caps (terminated by `stop`). Distinct limits combine
 /// (depth AND nodes AND time all apply; first hit wins).
 pub fn go_to_limits(params: &GoParams) -> titan_search::SearchLimits {
-    let mut limits = titan_search::SearchLimits::new();
+    let mut limits = titan_search::SearchLimits {
+        tt_entries: 1 << 20,
+        ..titan_search::SearchLimits::new()
+    };
     if let Some(d) = params.depth {
         limits.max_depth = d;
     }

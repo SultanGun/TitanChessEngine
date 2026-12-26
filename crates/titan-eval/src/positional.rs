@@ -1,2 +1,86 @@
-//! Positional evaluation terms. Stub for M0/M1 — piece-square tables are
-//! planned for M2 (see `docs/evaluation-design.md`).
+//! Piece-square tables (middlegame/endgame, tapered at evaluation time).
+//!
+//! Tables are written from White's perspective, rank 8 first (a8 = index 0),
+//! matching common published tables. Black mirrors vertically
+//! (`sq ^ 56`). Values are small centipawn adjustments on top of material.
+
+/// Tapered PST lookup: `(mg + eg*phase + max_phase/2)/max_phase` handled by
+/// the caller via `pst_value`.
+pub const fn pst_value(
+    table_mg: &[i32; 64],
+    table_eg: &[i32; 64],
+    phase: i32,
+    max_phase: i32,
+    sq: u8,
+    white: bool,
+) -> i32 {
+    let idx = if white { sq } else { sq ^ 56 } as usize;
+    // Table index 0 = a8; our square 0 = a1 -> flip rank.
+    let t = (7 - idx / 8) * 8 + (idx % 8);
+    if max_phase == 0 {
+        return table_eg[t];
+    }
+    (table_mg[t] * phase + table_eg[t] * (max_phase - phase)) / max_phase
+}
+
+pub const PST_PAWN_MG: [i32; 64] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, -20, -20, 10, 10, 5, 5, -5, -10, 0, 0, -10, -5, 5, 0, 0, 0,
+    20, 20, 0, 0, 0, 5, 5, 10, 25, 25, 10, 5, 5, 10, 10, 20, 30, 30, 20, 10, 10, 50, 50, 50, 50,
+    50, 50, 50, 50, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+pub const PST_PAWN_EG: [i32; 64] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 0, 0, 0, 10, 10, 0, 0,
+    0, 5, 5, 10, 20, 20, 10, 5, 5, 10, 15, 25, 35, 35, 25, 15, 10, 40, 50, 60, 70, 70, 60, 50, 40,
+    0, 0, 0, 0, 0, 0, 0, 0,
+];
+pub const PST_KNIGHT_MG: [i32; 64] = [
+    -50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0, 10, 15, 15, 10,
+    0, -30, -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 10, 15, 15, 10,
+    5, -30, -40, -20, 0, 5, 5, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50,
+];
+pub const PST_KNIGHT_EG: [i32; 64] = [
+    -30, -20, -10, -10, -10, -10, -20, -30, -20, -10, 0, 0, 0, 0, -10, -20, -10, 0, 5, 5, 5, 5, 0,
+    -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10,
+    -20, -10, 0, 0, 0, 0, -10, -20, -30, -20, -10, -10, -10, -10, -20, -30,
+];
+pub const PST_BISHOP_MG: [i32; 64] = [
+    -20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 10, 10, 5, 0,
+    -10, -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 10, 10, 10, 10, 0, -10, -10, 10, 10, 10, 10, 10, 10,
+    -10, -10, 5, 0, 0, 0, 0, 5, -10, -20, -10, -10, -10, -10, -10, -10, -20,
+];
+pub const PST_BISHOP_EG: [i32; 64] = PST_BISHOP_MG;
+pub const PST_ROOK_MG: [i32; 64] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, 10, 10, 10, 10, 5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0,
+    0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 0, 0,
+    0, 5, 5, 0, 0, 0,
+];
+pub const PST_ROOK_EG: [i32; 64] = PST_ROOK_MG;
+pub const PST_QUEEN_MG: [i32; 64] = [
+    -20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10,
+    -5, 0, 5, 5, 5, 5, 0, -5, 0, 0, 5, 5, 5, 5, 0, -5, -10, 5, 5, 5, 5, 5, 0, -10, -10, 0, 5, 0, 0,
+    0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20,
+];
+pub const PST_QUEEN_EG: [i32; 64] = PST_QUEEN_MG;
+pub const PST_KING_MG: [i32; 64] = [
+    -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40,
+    -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -20, -30, -30, -40, -40, -30,
+    -30, -20, -10, -20, -20, -20, -20, -20, -20, -10, 20, 20, 0, 0, 0, 0, 20, 20, 20, 30, 10, 0, 0,
+    10, 30, 20,
+];
+pub const PST_KING_EG: [i32; 64] = [
+    -50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30, -10, 20, 30,
+    30, 20, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30,
+    -10, 20, 30, 30, 20, -10, -30, -30, -30, 0, 0, 0, 0, -30, -30, -50, -30, -30, -30, -30, -30,
+    -30, -50,
+];
+
+pub const fn tables(kind: usize) -> (&'static [i32; 64], &'static [i32; 64]) {
+    match kind {
+        0 => (&PST_PAWN_MG, &PST_PAWN_EG),
+        1 => (&PST_KNIGHT_MG, &PST_KNIGHT_EG),
+        2 => (&PST_BISHOP_MG, &PST_BISHOP_EG),
+        3 => (&PST_ROOK_MG, &PST_ROOK_EG),
+        4 => (&PST_QUEEN_MG, &PST_QUEEN_EG),
+        _ => (&PST_KING_MG, &PST_KING_EG),
+    }
+}

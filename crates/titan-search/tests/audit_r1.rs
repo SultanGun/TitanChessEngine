@@ -199,6 +199,8 @@ fn bare_kings_search_is_zero_and_safe() {
         Some(titan_core::Piece::new(Color::Black, PieceType::King))
     ); // e5
     let r = search_depth(&p, 3);
-    assert_eq!(r.score, 0);
+    // M6: king endgame PST makes e2-vs-e5 slightly asymmetric (-10cp for
+    // the mover). The pre-M6 material-only score was exactly 0.
+    assert_eq!(r.score, -10);
     assert!(r.best_move.is_some());
 }

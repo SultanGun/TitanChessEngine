@@ -11,7 +11,7 @@
 
 use titan_core::{generate_legal, Move, Position};
 
-use crate::alphabeta::{maybe_order, terminal_score, Searcher, MAX_PLY, SCORE_INF};
+use crate::alphabeta::{eval_counted, maybe_order, terminal_score, Searcher, MAX_PLY, SCORE_INF};
 
 pub(crate) fn qsearch(
     s: &mut Searcher,
@@ -25,7 +25,7 @@ pub(crate) fn qsearch(
         return 0;
     }
     if ply >= MAX_PLY - 1 {
-        return titan_eval::evaluate(pos);
+        return eval_counted(s, pos);
     }
 
     let in_check = pos.in_check(pos.side_to_move());
@@ -61,7 +61,7 @@ pub(crate) fn qsearch(
     }
 
     // Stand pat.
-    let stand_pat = titan_eval::evaluate(pos);
+    let stand_pat = eval_counted(s, pos);
     if stand_pat >= beta {
         return stand_pat;
     }

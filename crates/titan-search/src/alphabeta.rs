@@ -23,6 +23,7 @@ use titan_core::{generate_legal, Move, Position};
 
 use crate::ordering::order_moves;
 use crate::quiescence::qsearch;
+use crate::transposition::{Bound, TranspositionTable};
 use crate::TerminationReason;
 
 /// Maximum supported search ply (root = 0). Depths beyond this are clamped.
@@ -46,6 +47,11 @@ pub(crate) struct Searcher {
     pub(crate) qnodes: u64,
     pub(crate) qnodes_in_check: u64,
     pub(crate) beta_cutoffs: u64,
+    pub(crate) tt_probes: u64,
+    pub(crate) tt_hits: u64,
+    pub(crate) tt_cutoffs: u64,
+    pub(crate) eval_calls: u64,
+    pub(crate) tt: Option<TranspositionTable>,
     /// External cooperative-cancellation flag (UCI `stop`/`quit`): checked
     /// alongside the time-limit poll. `None` = no external stop.
     pub(crate) stop_flag: Option<Arc<AtomicBool>>,
@@ -62,6 +68,7 @@ impl Searcher {
         use_quiescence: bool,
         ordering: bool,
         stop_flag: Option<Arc<AtomicBool>>,
+        tt_entries: usize,
     ) -> Searcher {
         Searcher {
             max_nodes,
@@ -74,6 +81,15 @@ impl Searcher {
             qnodes: 0,
             qnodes_in_check: 0,
             beta_cutoffs: 0,
+            tt_probes: 0,
+            tt_hits: 0,
+            tt_cutoffs: 0,
+            eval_calls: 0,
+            tt: if tt_entries == 0 {
+                None
+            } else {
+                Some(TranspositionTable::new(tt_entries))
+            },
             stop_flag,
             pv: vec![Vec::new(); MAX_PLY],
             pv_len: vec![0; MAX_PLY],
@@ -146,11 +162,35 @@ impl Searcher {
     }
 }
 
-/// Order `moves` if ordering is enabled (no-op otherwise).
+/// Order `moves` if ordering is enabled (no-op otherwise). When a TT hash
+/// move exists it is tried first (stable swap to front after MVV-LVA sort).
 pub(crate) fn maybe_order(s: &Searcher, pos: &Position, moves: &mut [Move]) {
-    if s.ordering {
-        order_moves(pos, moves);
+    if !s.ordering {
+        // TT enabled without ordering still uses the hash move only.
+        if let Some(tt) = &s.tt {
+            if let Some(hm) = tt.hash_move_for(pos) {
+                if let Some(idx) = moves.iter().position(|m| *m == hm) {
+                    moves.swap(0, idx);
+                }
+            }
+        }
+        return;
     }
+    order_moves(pos, moves);
+    if let Some(tt) = &s.tt {
+        if let Some(hm) = tt.hash_move_for(pos) {
+            if let Some(idx) = moves.iter().position(|m| *m == hm) {
+                if idx != 0 {
+                    moves.swap(0, idx);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn eval_counted(s: &mut Searcher, pos: &Position) -> i32 {
+    s.eval_calls += 1;
+    titan_eval::evaluate(pos)
 }
 
 /// Negamax alpha-beta. Returns the fail-soft score from the side-to-move's
@@ -165,11 +205,28 @@ pub(crate) fn negamax(
     ply: usize,
 ) -> i32 {
     if ply >= MAX_PLY - 1 {
-        return titan_eval::evaluate(pos);
+        return eval_counted(s, pos);
     }
     s.on_node(false);
     if s.stopped {
         return 0;
+    }
+
+    // TT probe (main search only, depth > 0): usable exact/bound cutoffs
+    // only; PV is recomputed from the stored hash move chain by normal
+    // search on hits that don't cut off, so PV integrity is preserved.
+    let tt_original_alpha = alpha;
+    if depth > 0 {
+        if let Some(tt) = &s.tt {
+            s.tt_probes += 1;
+            if tt.probe(pos.zobrist_key()).is_some() {
+                s.tt_hits += 1;
+            }
+            if let Some(score) = tt.probe_cutoff(pos, depth as i32, ply as i32, alpha, beta) {
+                s.tt_cutoffs += 1;
+                return score;
+            }
+        }
     }
 
     let mut moves = generate_legal(pos);
@@ -180,7 +237,7 @@ pub(crate) fn negamax(
         return if s.use_quiescence {
             qsearch(s, pos, alpha, beta, ply)
         } else {
-            titan_eval::evaluate(pos)
+            eval_counted(s, pos)
         };
     }
 
@@ -188,6 +245,7 @@ pub(crate) fn negamax(
     s.pv_reset(ply);
 
     let mut best = -SCORE_INF;
+    let mut best_move: Option<Move> = None;
     for mv in &moves {
         let child = pos.make_move(mv);
         let score = -negamax(s, &child, depth - 1, -beta, -alpha, ply + 1);
@@ -196,6 +254,7 @@ pub(crate) fn negamax(
         }
         if score > best {
             best = score;
+            best_move = Some(*mv);
             if score > alpha {
                 alpha = score;
                 s.pv_store(ply, *mv, ply + 1);
@@ -204,6 +263,26 @@ pub(crate) fn negamax(
                     break;
                 }
             }
+        }
+    }
+
+    if !s.stopped {
+        if let Some(tt) = &mut s.tt {
+            let bound = if best <= tt_original_alpha {
+                Bound::Upper
+            } else if best >= beta {
+                Bound::Lower
+            } else {
+                Bound::Exact
+            };
+            tt.store(
+                pos.zobrist_key(),
+                depth as i32,
+                bound,
+                best,
+                best_move,
+                ply as i32,
+            );
         }
     }
     best

@@ -104,8 +104,12 @@ fn alpha_beta_matches_reference_negamax() {
 #[test]
 fn equal_position_scores_zero() {
     let p = pos("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    // Static eval is symmetric 0 (eval suite), but depth-3 search with the
+    // M6 positional terms scores +64 (central pawn advance). Measured
+    // during M6; pre-M6 material-only score was 0.
+    assert_eq!(titan_eval::evaluate(&p), 0);
     let result = search_depth(&p, 3);
-    assert_eq!(result.score, 0);
+    assert_eq!(result.score, 64);
     assert_best_legal(&p, &result);
 }
 

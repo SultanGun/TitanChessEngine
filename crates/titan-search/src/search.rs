@@ -59,6 +59,10 @@ pub struct SearchLimits {
     /// MVV-LVA-style ordering (root also tries the previous PV move first).
     /// `false` = raw move-generator order (baseline for benchmarks).
     pub ordering: bool,
+    /// Transposition-table entries (power-of-two rounded up; 0 = disabled).
+    /// Default 0 preserves pre-M6 deterministic behaviour for existing
+    /// callers/tests; UCI/WASM production paths opt in.
+    pub tt_entries: usize,
 }
 
 impl SearchLimits {
@@ -69,6 +73,7 @@ impl SearchLimits {
             max_time_ms: None,
             use_quiescence: true,
             ordering: true,
+            tt_entries: 0,
         }
     }
 
@@ -90,7 +95,7 @@ impl Default for SearchLimits {
 /// Counters gathered during a search. `nodes` counts main-search nodes,
 /// `qnodes` quiescence nodes; `beta_cutoffs` counts alpha>=beta cutoffs in
 /// both. Invariant: `total_nodes() == nodes + qnodes`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SearchStats {
     pub nodes: u64,
     pub qnodes: u64,
@@ -99,6 +104,12 @@ pub struct SearchStats {
     /// unordered in-check trees are the classic qsearch explosion shape.
     pub qnodes_in_check: u64,
     pub beta_cutoffs: u64,
+    pub tt_probes: u64,
+    pub tt_hits: u64,
+    pub tt_cutoffs: u64,
+    /// Fraction of TT slots occupied at end of search (0.0 when disabled).
+    pub tt_occupancy: f64,
+    pub eval_calls: u64,
     pub elapsed: Duration,
 }
 
@@ -132,7 +143,7 @@ impl SearchStats {
 
 /// Result of a [`search`] call. `score` and the PV describe the last
 /// *completed* iteration unless `completed_depth == 0` (see module docs).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SearchResult {
     /// Best legal move, or `None` iff the root has no legal moves.
     pub best_move: Option<Move>,
@@ -240,6 +251,7 @@ where
         limits.use_quiescence,
         limits.ordering,
         stop_flag,
+        limits.tt_entries,
     );
 
     let max_depth = limits.max_depth.min((MAX_PLY - 2) as u32);
@@ -299,6 +311,11 @@ where
             qnodes: searcher.qnodes,
             qnodes_in_check: searcher.qnodes_in_check,
             beta_cutoffs: searcher.beta_cutoffs,
+            tt_probes: searcher.tt_probes,
+            tt_hits: searcher.tt_hits,
+            tt_cutoffs: searcher.tt_cutoffs,
+            tt_occupancy: searcher.tt.as_ref().map_or(0.0, |t| t.occupancy()),
+            eval_calls: searcher.eval_calls,
             elapsed: start.elapsed(),
         },
     }
