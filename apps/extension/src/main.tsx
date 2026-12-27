@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import "../../web/src/styles/main.css";
 
 import { App } from "../../web/src/app/App";
+import { PlayApp } from "../../web/src/app/PlayApp";
 import { ReviewApp } from "../../web/src/app/ReviewApp";
 import { DEFAULT_STATE, loadState, saveState, type ExtState } from "./storage";
 
-type Screen = "home" | "training" | "review" | "settings";
+type Screen = "home" | "training" | "review" | "settings" | "play";
 
 function ExtensionRoot(): React.JSX.Element {
   const [screen, setScreen] = useState<Screen>("home");
@@ -37,6 +38,7 @@ function ExtensionRoot(): React.JSX.Element {
         <button type="button" data-testid="ext-home-btn" aria-pressed={screen === "home"} onClick={() => setScreen("home")}>Home</button>
         <button type="button" data-testid="ext-training-btn" aria-pressed={screen === "training"} onClick={() => setScreen("training")}>Training</button>
         <button type="button" data-testid="ext-review-btn" aria-pressed={screen === "review"} onClick={() => setScreen("review")}>PGN Review</button>
+        <button type="button" data-testid="ext-play-btn" aria-pressed={screen === "play"} onClick={() => setScreen("play")}>Play vs TITAN</button>
         <button type="button" data-testid="ext-settings-btn" aria-pressed={screen === "settings"} onClick={() => setScreen("settings")}>Settings</button>
       </nav>
 
@@ -65,6 +67,7 @@ function ExtensionRoot(): React.JSX.Element {
       )}
 
       {screen === "training" && <App key="ext-training" />}
+      {screen === "play" && <PlayApp key="ext-play" />}
 
       {screen === "review" && <ReviewApp key="ext-review" />}
 
