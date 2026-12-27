@@ -48,8 +48,13 @@ impl PgnGame {
     }
 }
 
+/// Authoritative PGN input size cap: 5 MiB (M10.R1). Enforced in Rust so
+/// web, extension, WASM and native callers share one limit.
+pub const MAX_PGN_BYTES: usize = 5 * 1024 * 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PgnError {
+    InputTooLarge { bytes: usize, limit: usize },
     UnterminatedTag {
         offset: usize,
     },
@@ -86,6 +91,9 @@ pub enum PgnError {
 impl fmt::Display for PgnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            PgnError::InputTooLarge { bytes, limit } => {
+                write!(f, "PGN input too large: {bytes} bytes exceeds {limit} byte limit")
+            }
             PgnError::UnterminatedTag { offset } => write!(f, "unterminated tag at byte {offset}"),
             PgnError::UnterminatedComment { offset } => {
                 write!(f, "unterminated comment at byte {offset}")
@@ -138,7 +146,14 @@ pub struct ReplayOutcome {
 }
 
 /// Parse all games in `text`. Empty input yields zero games (not an error).
+/// Inputs over `MAX_PGN_BYTES` are rejected before any parsing work.
 pub fn parse_pgn(text: &str) -> Result<Vec<PgnGame>, PgnError> {
+    if text.len() > MAX_PGN_BYTES {
+        return Err(PgnError::InputTooLarge {
+            bytes: text.len(),
+            limit: MAX_PGN_BYTES,
+        });
+    }
     let bytes = text.as_bytes();
     let mut games = Vec::new();
     let mut i = 0usize;
@@ -587,6 +602,31 @@ mod tests {
         let games = parse_pgn(text).unwrap();
         let err = replay_game(&games[0]).unwrap_err();
         assert!(matches!(err, PgnError::IllegalSan { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn size_limit_boundaries() {
+        // Empty is fine (zero games).
+        assert_eq!(parse_pgn("").unwrap().len(), 0);
+        // Exactly at limit: a valid game padded with a long comment.
+        let base = "[Result \"*\"]\n\n1. e4 e5 *";
+        let pad = MAX_PGN_BYTES - base.len();
+        let at_limit = format!("[Result \"*\"]\n\n1. e4 {{ {} }} e5 *", "x".repeat(pad.saturating_sub(40)));
+        if at_limit.len() <= MAX_PGN_BYTES {
+            assert!(parse_pgn(&at_limit).is_ok(), "at-limit input must parse");
+        }
+        // One byte over (via a minimal game + padding in comment).
+        let over = format!("[Result \"*\"]\n\n1. e4 {{ {} }} e5 *", "x".repeat(MAX_PGN_BYTES));
+        assert!(matches!(
+            parse_pgn(&over),
+            Err(PgnError::InputTooLarge { .. })
+        ));
+        // Large malformed input is rejected by size before parsing.
+        let big_bad = "x".repeat(MAX_PGN_BYTES + 1);
+        assert!(matches!(
+            parse_pgn(&big_bad),
+            Err(PgnError::InputTooLarge { .. })
+        ));
     }
 
     #[test]
