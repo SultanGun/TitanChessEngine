@@ -65,18 +65,48 @@ input {
   min-width: 260px;
 }
 
-.board-row-wrap { display: flex; gap: 10px; align-items: stretch; }
+.board-row-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
 
-.board-wrap { display: inline-block; }
-.board-row { display: flex; }
-.board-files { display: flex; margin-left: 18px; }
-.coord { color: var(--muted); font-size: 11px; width: 44px; text-align: center; line-height: 18px; }
-.coord-rank { width: 18px; display: flex; align-items: center; justify-content: center; }
+/* Responsive board (M10.R2): the board column is the sizing context.
+   Squares use container-relative units so the whole 8x8 grid (plus rank
+   coordinates) always fits any panel/viewport width without clipping. */
+.board-col { container-type: inline-size; }
+.board-wrap {
+  display: inline-block;
+  width: min(100%, calc(8 * var(--sq, 44px) + 18px));
+  max-width: 100%;
+  min-width: 0;
+}
+.board-row { display: flex; width: 100%; }
+.board-files { display: flex; margin-left: 18px; width: calc(100% - 18px); }
+.coord {
+  color: var(--muted);
+  font-size: clamp(9px, 2.2cqw, 11px);
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  line-height: 18px;
+}
+.coord-rank {
+  width: 18px;
+  flex: 0 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .coord-spacer { width: 0; }
 
 .square {
-  width: 44px;
-  height: 44px;
+  flex: 1 1 0;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  height: auto;
   padding: 0;
   border: 1px solid rgba(0,0,0,0.25);
   border-radius: 0;
@@ -100,7 +130,12 @@ input {
 }
 .sq-legal { box-shadow: inset 0 0 0 2px rgba(127,176,105,0.9); }
 
-.piece { font-size: 30px; line-height: 1; user-select: none; pointer-events: none; }
+.piece {
+  font-size: clamp(14px, 8cqw, 30px);
+  line-height: 1;
+  user-select: none;
+  pointer-events: none;
+}
 .piece-white { color: #ffffff; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 .piece-black { color: #151515; text-shadow: 0 0 2px rgba(255,255,255,0.35); }
 
@@ -108,7 +143,7 @@ input {
 .evalbar {
   width: 18px;
   flex: 1;
-  min-height: 352px;
+  min-height: 120px;
   background: #333;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
@@ -207,8 +242,7 @@ select {
 
 @media (max-width: 900px) {
   .layout { flex-direction: column; }
-  .side-col { width: 100%; }
-  .square { width: min(11vw, 44px); height: min(11vw, 44px); }
-  .coord { width: min(11vw, 44px); }
-  .evalbar { min-height: 200px; }
+  .side-col { width: 100%; min-width: 0; }
+  .board-col { width: 100%; }
+  .evalbar { min-height: 160px; }
 }
