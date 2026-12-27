@@ -6,9 +6,9 @@ Artifacts (dist-release/, generated locally, not committed):
 - titan-extension-0.1.0.zip — unpacked-extension folder contents
 - titan-web-0.1.0.zip — static web build
 
-Checksums (SHA-256, M10.R1 fresh packages):
-- titan-extension-0.1.0.zip E4120B1E2294AFF343A6311EE1D92009E9486B2E300ED360BFEDE47473C84BF9
-- titan-web-0.1.0.zip 0A110E4D9DD49735808B61E6C6CFB03CF2B0164B13FD208586657207693937CD
+Checksums (SHA-256, M10.R1 SW-fix fresh packages):
+- titan-extension-0.1.0.zip 54D9071B6FEDF5B903E9B3B244014A6EF8BA9B4C8D9D04C320F6F413D58C785E
+- titan-web-0.1.0.zip 262BE88657020032AE90EB1B420C740A418379920790060FCA32377A81BD3828
 
 Status: NOT tagged — headed side-panel manual verification and a
 green CI RustSec run are still outstanding (see

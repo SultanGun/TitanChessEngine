@@ -54,7 +54,10 @@ pub const MAX_PGN_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PgnError {
-    InputTooLarge { bytes: usize, limit: usize },
+    InputTooLarge {
+        bytes: usize,
+        limit: usize,
+    },
     UnterminatedTag {
         offset: usize,
     },
@@ -92,7 +95,10 @@ impl fmt::Display for PgnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PgnError::InputTooLarge { bytes, limit } => {
-                write!(f, "PGN input too large: {bytes} bytes exceeds {limit} byte limit")
+                write!(
+                    f,
+                    "PGN input too large: {bytes} bytes exceeds {limit} byte limit"
+                )
             }
             PgnError::UnterminatedTag { offset } => write!(f, "unterminated tag at byte {offset}"),
             PgnError::UnterminatedComment { offset } => {
@@ -611,12 +617,18 @@ mod tests {
         // Exactly at limit: a valid game padded with a long comment.
         let base = "[Result \"*\"]\n\n1. e4 e5 *";
         let pad = MAX_PGN_BYTES - base.len();
-        let at_limit = format!("[Result \"*\"]\n\n1. e4 {{ {} }} e5 *", "x".repeat(pad.saturating_sub(40)));
+        let at_limit = format!(
+            "[Result \"*\"]\n\n1. e4 {{ {} }} e5 *",
+            "x".repeat(pad.saturating_sub(40))
+        );
         if at_limit.len() <= MAX_PGN_BYTES {
             assert!(parse_pgn(&at_limit).is_ok(), "at-limit input must parse");
         }
         // One byte over (via a minimal game + padding in comment).
-        let over = format!("[Result \"*\"]\n\n1. e4 {{ {} }} e5 *", "x".repeat(MAX_PGN_BYTES));
+        let over = format!(
+            "[Result \"*\"]\n\n1. e4 {{ {} }} e5 *",
+            "x".repeat(MAX_PGN_BYTES)
+        );
         assert!(matches!(
             parse_pgn(&over),
             Err(PgnError::InputTooLarge { .. })

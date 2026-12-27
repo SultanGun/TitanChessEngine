@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
+import * as esbuild from "esbuild";
 import { defineConfig, type Plugin } from "vite";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,15 +23,34 @@ function copyWasmAssets(): Plugin {
         }
         copyFileSync(src, resolve(destDir, file));
       }
-      // background service worker (plain module, no bundling needed)
-      copyFileSync(resolve(here, "src/background.ts"), resolve(here, "dist/background.js"));
       copyFileSync(resolve(here, "public/manifest.json"), resolve(here, "dist/manifest.json"));
     },
   };
 }
 
+/**
+ * Transpile the MV3 background service worker TS → JS at build time.
+ * (Previously the raw .ts was copied verbatim, producing a service
+ * worker Chrome cannot parse — "Unexpected strict mode reserved word".)
+ */
+function transpileBackground(): Plugin {
+  return {
+    name: "titan-ext-background",
+    async closeBundle() {
+      await esbuild.build({
+        entryPoints: [resolve(here, "src/background.ts")],
+        outfile: resolve(here, "dist/background.js"),
+        bundle: false,
+        format: "esm",
+        target: "es2022",
+        platform: "browser",
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), copyWasmAssets()],
+  plugins: [react(), copyWasmAssets(), transpileBackground()],
   worker: { format: "es" },
   build: {
     rollupOptions: {
