@@ -10,3 +10,6 @@ apps/web/src/workers/*.wasm
 # Generated WASM bindings (CI rebuilds via wasm-bindgen)
 apps/web/src/workers/wasm/
 !apps/web/src/workers/wasm/.gitkeep
+
+# Release packages (local build products)
+dist-release/

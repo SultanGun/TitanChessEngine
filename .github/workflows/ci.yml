@@ -21,12 +21,25 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-      - name: WASM build
-        run: cargo build -p titan-wasm --target wasm32-unknown-unknown
+      - name: WASM build (release)
+        run: cargo build --release -p titan-wasm --target wasm32-unknown-unknown
+      - name: Install wasm-bindgen CLI
+        uses: taiki-e/install-action@wasm-bindgen
+      - name: Generate WASM bindings artifact
+        run: |
+          mkdir -p apps/web/src/workers/wasm apps/extension/src/workers/wasm
+          wasm-bindgen --target web --out-dir apps/web/src/workers/wasm target/wasm32-unknown-unknown/release/titan_wasm.wasm
+          cp -r apps/web/src/workers/wasm/. apps/extension/src/workers/wasm/ 2>/dev/null || true
+      - name: Upload WASM bindings
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-bindings
+          path: apps/web/src/workers/wasm
 
   web:
-    name: Web (typecheck, lint, test)
+    name: Web + Extension (typecheck, lint, test, build)
     runs-on: ubuntu-latest
+    needs: rust
     steps:
       - uses: actions/checkout@v4
       - name: Install pnpm
@@ -39,10 +52,34 @@ jobs:
           node-version: 22
           cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
+        run: pnpm install --frozen-lockfile
+      - name: Download WASM bindings
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-bindings
+          path: apps/web/src/workers/wasm
+      - name: Mirror bindings for extension
+        run: |
+          mkdir -p apps/extension/src/workers/wasm
+          cp -r apps/web/src/workers/wasm/. apps/extension/src/workers/wasm/ || true
+          # extension vite plugin copies from ../web/src/workers/wasm
       - name: Typecheck
         run: pnpm run typecheck
-      - name: Lint
+      - name: Lint (web)
         run: pnpm --filter @titan/web run lint
-      - name: Test
+      - name: Lint (extension)
+        run: pnpm --filter @titan/extension run lint
+      - name: Test (web)
         run: pnpm run test:web
+      - name: Test (extension)
+        run: pnpm --filter @titan/extension run test
+      - name: Build web
+        run: pnpm --filter @titan/web run build
+      - name: Build extension
+        run: pnpm --filter @titan/extension run build
+      - name: Validate extension package
+        run: |
+          test -f apps/extension/dist/manifest.json
+          test -f apps/extension/dist/background.js
+          test -f apps/extension/dist/assets/wasm/titan_wasm_bg.wasm
+          node -e "const m=require('./apps/extension/dist/manifest.json'); if(m.manifest_version!==3) process.exit(1); if((m.host_permissions||[]).length) process.exit(2); console.log('manifest ok')"
